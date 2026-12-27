@@ -1,0 +1,35 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "*-k0pernikus.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Build
+        run: dotnet build FanControl.IntelCtlLibrary.csproj --configuration Release --output build
+      - name: Check that the build holds every plugin file
+        shell: pwsh
+        run: |
+          $expected = 'CtlLibraryBindings.dll', 'CtlLibraryWrapper.dll', 'FanControl.IntelCtlLibrary.dll', 'FanControl.Plugins.dll'
+          $missing = @($expected | Where-Object { -not (Test-Path -LiteralPath (Join-Path -Path build -ChildPath $_) -PathType Leaf) })
+          if ($missing.Count -gt 0) {
+              throw "The build lacks: $($missing -join ', ')"
+          }
+      - name: Package the plugin
+        shell: pwsh
+        run: Compress-Archive -Path build/* -DestinationPath FanControl.IntelCtlLibrary.zip
+      - name: Publish the release
+        shell: pwsh
+        run: |
+          $notes = 'Release 0.2 of Rem0o/FanControl.IntelCtlLibrary with one change: Close() accepts CTL_RESULT_SUCCESS_STILL_OPEN_BY_ANOTHER_CALLER, a success code that FanControl V290 and later produce because their own sensor library holds the Intel library too.'
+          gh release create $env:GITHUB_REF_NAME FanControl.IntelCtlLibrary.zip --repo $env:GITHUB_REPOSITORY --verify-tag --title $env:GITHUB_REF_NAME --notes $notes
+        env:
+          GH_TOKEN: ${{ github.token }}
